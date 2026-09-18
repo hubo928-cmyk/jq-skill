@@ -37,6 +37,7 @@ AI 根据描述匹配最合适的模板：
 | ETF 轮动 | `03-etf-rotation.py` | ETF、轮动、资产配置 |
 | 动量选股 | `04-momentum-stock.py` | 动量、趋势跟踪 |
 | 均值回归 | `05-mean-reversion.py` | 布林带、RSI、超买超卖 |
+| 多策略分仓 | `06-multi-strategy-subportfolios.py` | 多策略、set_subportfolios、pindex、低相关组合 |
 
 ### Step 3 — AI 追问关键参数
 
@@ -70,7 +71,14 @@ python scripts/strategy_lint.py your_strategy.py
 - ❌ 在 `before_trading_start` 中下单
 - ❌ 缺少 `use_real_price` / `set_order_cost` / `set_slippage`
 - ❌ 使用已废弃的 API（如 `update_universe`）
+- ⚠️ 裸用 `order_target_value` 做等权调仓（运行时：`开仓数量不能小于 100`）→ **JQ013**
 - ⚠️ 未使用 `g.` 管理全局状态
+
+**调仓整手规则**（生成代码时必须遵守，详见 `references/06-trading.md`）：
+- 清仓：`order_target(s, 0)` ✅
+- 增量买入：`order_value(s, cash)` ✅
+- 周期性再平衡：`shares_for_value` + `order_target(s, 整手股数)` ✅
+- 避免：循环里 `order_target_value(s, total_value / N)` ❌
 
 ### Step 6 — 用户运行回测
 
@@ -248,8 +256,9 @@ print(f"单调性评分 = {gb.monotonicity_score:.2f}")
 |---|---|---|
 | 没开 `use_real_price` | 回测有未来函数偏差 | lint 会报错 |
 | 在 `before_trading_start` 下单 | 订单被拒绝 | lint 会报错 |
+| 裸用 `order_target_value` 等权调仓 | 运行时拒单：`开仓数量不能小于 100/200` | lint **JQ013**；用 `min_lot_for` + `order_target_lot` |
+| 手动计算买入股数且未取整到 100 | 同上 | 用 `shares_for_value` / `order_lots` |
 | 跨日缓存 `get_price` 返回值 | 前复权价格不一致 | 每天重新获取 |
-| 手动计算买入股数 | 拆股后出错 | 买入用 `order_value`，再平衡用 `order_target_value` |
 | 全局变量不用 `g.` | 跨运行状态泄露 | 统一用 `g.xxx` |
 | `pip install` 第三方库 | 平台沙箱不支持 | 只用预装库 |
 | 对主力合约代码下单 | 报错 | 先 `get_dominant_future` |

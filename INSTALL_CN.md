@@ -205,7 +205,7 @@ cmd /c rmdir "C:\Users\$env:USERNAME\.claude\skills\joinquant-skill"
 - [`SKILL.md`](./SKILL.md) — Cursor / Claude Code skill 完整说明
 - [`README.md`](./README.md) — 项目介绍 + 与同类项目对比
 - [`references/`](./references/) — 14 个 API 类别详解（progressive disclosure）
-- [`templates/`](./templates/) — 5 个生产可用策略模板
+- [`templates/`](./templates/) — 6 个生产可用策略模板
 - [`api文档/api.txt`](./api文档/api.txt) — 聚宽官方完整 API 文档原始备份
 
 外部资源：

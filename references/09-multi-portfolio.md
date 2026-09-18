@@ -89,6 +89,21 @@ margincash_open('000001.XSHE', 1000, pindex=2)   # 在子账户2融资买入
 
 ---
 
+## 多策略框架模板
+
+若要在**同一回测**中跑多个股票子策略（各自资金、各自持仓、独立归因），优先从模板出发：
+
+- `templates/06-multi-strategy-subportfolios.py`
+
+要点：
+
+- 子策略 `i` 固定使用 `pindex=i`，**不需要** `g.stock_strategy` 手工打标签
+- 子策略收益率 = `context.subportfolios[i].total_value / 初始分配资金`
+- 公共模块：止损、涨停打开、`record`、`PrettyTable` 持仓汇总
+- 可选 `transfer_between_strategies()` 做子账户间资金再平衡
+
+---
+
 ## 典型应用场景
 
 ### 股票 + 期货对冲

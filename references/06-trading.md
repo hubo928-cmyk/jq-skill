@@ -17,7 +17,7 @@ order('000001.XSHE', 1000, side='short')  # 融券卖空
 
 **返回**：`Order` 对象（成功）/ `None`（失败）
 
-**注意**：amount 必须是 100 的整数倍（A 股一手）。下单 50 会报错。
+**注意**：amount 必须是整手整数倍——主板 **100** 股、科创板 **688/689 为 200** 股。下单 50 会报错。
 
 ### `order_value(security, value, style=None, side='long', pindex=0)` ★
 
@@ -47,10 +47,10 @@ order_target('000001.XSHE', 1000)    # 调整到 1000 股
 
 ```python
 order_target_value('000001.XSHE', 50000)  # 调到 50000 元
-order_target_value('000001.XSHE', 0)      # 清仓
+order_target_value('000001.XSHE', 0)      # 清仓（安全）
 ```
 
-**为什么推荐**：等权重多股票调仓时，直接 `order_target_value(s, total/N)`。
+**等权重调仓**：小资金、首次建仓时可用；**反复调仓 / 多子账户**时要特别小心（见下文「整手陷阱」）。
 
 ### `order_market(security, amount, side='long', pindex=0)`
 
@@ -186,13 +186,91 @@ order('IF2306.CCFX', 1, pindex=1)     # 第二个 sub-portfolio
 
 ---
 
+## ⚠️ 常见运行时错误：开仓数量不能小于 100 / 200
+
+### 错误信息
+
+```
+订单委托失败：... error=开仓数量不能小于 100   # 主板/中小板
+订单委托失败：... error=开仓数量不能小于 200   # 科创板 688/689
+```
+
+| 板块 | 代码前缀 | 最小申报 | 股数取整 |
+|---|---|---|---|
+| 主板 / 中小板 / 创业板 | 60/00/30 等 | **100 股** | 100 的整数倍 |
+| 科创板 | **688** / **689** | **200 股** | 200 的整数倍（首笔）；后续可 1 股递增，但**单笔买入增量仍 ≥200** |
+
+`order` / `order_target` 的目标股数必须符合板块规则；**更常见的是 `order_target` 微调时买入增量不足**（例如已有 250 股、目标 400 股 → 只买 150 股 → 科创板拒单）。
+
+### 为什么 `order_value` 通常安全，而 `order_target_value` / `order_target` 容易踩坑
+
+| API | 行为 | 风险 |
+|---|---|---|
+| `order_value(s, 50000)` | 按金额**买入**，系统自动向下取整到整手 | 低（增量开仓） |
+| `order_target_value(s, 50000)` | 把**总持仓市值**调到 50000 | **高**（见下） |
+| `order_target(s, 1000)` | 把**总股数**调到 1000（须为 100 倍数） | 中（需自己取整） |
+| `order_lots(s, 5)` | 买 5 手 = 500 股 | 低 |
+
+`order_target_value` 失败的两类典型场景：
+
+1. **微调仓位**：已有 58000 元持仓，目标 58748 元 → 只需再买 ~748 元 ≈ 几十股 **< 100** → 拒单。
+3. **科创板微调**：已有 250 股，目标 400 股 → 买入增量 150 **< 200** → 拒单。
+
+### 推荐写法（调仓 / 多策略分仓）
+
+**不要**在循环里裸用 `order_target_value(s, total/N)`；改用 **板块感知整手 + `order_target`**：
+
+```python
+MIN_LOT_MAIN = 100
+MIN_LOT_STAR = 200
+
+def min_lot_for(security):
+    if security.startswith('688') or security.startswith('689'):
+        return MIN_LOT_STAR
+    return MIN_LOT_MAIN
+
+def round_down_lot(shares, security):
+    lot = min_lot_for(security)
+    return int(shares // lot) * lot
+
+def shares_for_value(price, value, security):
+    if price is None or price <= 0 or value <= 0:
+        return 0
+    return round_down_lot(value / price, security)
+
+def order_target_lot(security, target, pindex, current_amount=0, style=None):
+    lot = min_lot_for(security)
+    target = round_down_lot(target, security)
+    if target <= 0:
+        return order_target(security, 0, pindex=pindex, style=style) if current_amount else None
+    if target == current_amount:
+        return None
+    delta = target - current_amount
+    if delta > 0 and delta < lot:   # 增量买入不足一手 → 跳过，避免拒单
+        return None
+    return order_target(security, target, pindex=pindex, style=style)
+```
+
+完整多策略框架见 `templates/06-multi-strategy-subportfolios.py`（含 `order_target_lot`）。
+
+### 快速决策
+
+- **清仓** → `order_target(s, 0)` 或 `order_target_value(s, 0)` ✅
+- **首次按金额买入** → `order_value(s, cash)` ✅
+- **等权调仓 / 周期性再平衡** → `order_target(s, 整手股数)` ✅
+- **循环里 `order_target_value(s, tv/N)`** → ⚠️ 高概率触发整手错误
+
+---
+
 ## 必背规则
 
-1. ⚠️ **优先用 `order_value` / `order_target_value`，不要手动算 amount**
-2. ⚠️ **A 股 amount 必须是 100 的整数倍**（`order_value` 会自动处理）
-3. ⚠️ **不要在 `before_trading_start` / `after_trading_end` 下单**——会报错
-4. ⚠️ **同一只股票不能同时挂买单和卖单**——会冲突
-5. ⚠️ **`order_target(s, 0)` 是清仓的最简单写法**
+1. ⚠️ **主板最小 100 股，科创板 688/689 最小 200 股**
+2. ⚠️ **`order_target` 微调时买入增量也必须 ≥ 板块最小申报单位**
+3. ⚠️ **增量买入优先 `order_value`**；它会自动向下取整到整手
+4. ⚠️ **调仓优先 `order_target_lot` / `min_lot_for`**；不要裸用 `order_target_value` 做周期性再平衡
+5. ⚠️ **不要在 `before_trading_start` / `after_trading_end` 下单**——会报错
+6. ⚠️ **同一只股票不能同时挂买单和卖单**——会冲突
+7. ⚠️ **`order_target(s, 0)` 是清仓的最简单写法**
 
 ---
 
@@ -204,5 +282,6 @@ order('IF2306.CCFX', 1, pindex=1)     # 第二个 sub-portfolio
 | `submit_order(...)` | `order(...)` |
 | `buy_stock(s, n)` | `order(s, n)` |
 | `sell_stock(s, n)` | `order(s, -n)` |
-| `set_position(s, value)` | `order_target_value(s, value)` |
+| `set_position(s, value)` | `order_target(s, 整手股数)` 或 `order_value(s, value)` |
 | `close_position(s)` | `order_target(s, 0)` |
+| 循环 `order_target_value(s, tv/N)` | `shares_for_value` + `order_target(s, target_shares)` |

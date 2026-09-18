@@ -10,7 +10,7 @@
   <a href="https://github.com/gaaiyun/joinquant-skill/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gaaiyun/joinquant-skill/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://www.python.org/"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white"></a>
   <a href="references/"><img alt="14 API references" src="https://img.shields.io/badge/references-14-0a7f73"></a>
-  <a href="templates/"><img alt="5 strategy templates" src="https://img.shields.io/badge/templates-5-0969da"></a>
+  <a href="templates/"><img alt="6 strategy templates" src="https://img.shields.io/badge/templates-6-0969da"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-2ea44f.svg"></a>
   <a href="https://github.com/gaaiyun/joinquant-skill/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/gaaiyun/joinquant-skill?style=flat&amp;logo=github"></a>
 </p>
@@ -126,7 +126,7 @@ flowchart LR
 | 模块 | 用途 | 运行位置 | 验证边界 |
 |---|---|---|---|
 | [`references/`](references/) | 14 类聚宽 API 与运行机制说明 | Agent 上下文 / 本地阅读 | 资料会随聚宽更新而过时，关键接口需回查官方文档 |
-| [`templates/`](templates/) | 5 个策略骨架：单股、多因子、ETF 轮动、动量、均值回归 | 复制到聚宽后调整 | 仅作为代码起点，尚未做收益或实盘验证 |
+| [`templates/`](templates/) | 6 个策略骨架：单股、多因子、ETF 轮动、动量、均值回归、多策略分仓 | 复制到聚宽后调整 | 仅作为代码起点，尚未做收益或实盘验证 |
 | [`scripts/strategy_scaffold.py`](scripts/strategy_scaffold.py) | 根据类型生成策略文件 | 本地 CLI | 只替换模板中的通用参数 |
 | [`scripts/strategy_lint.py`](scripts/strategy_lint.py) | 检查已知错误、可疑 API、缺失配置和部分未来日期写法 | 本地 CLI / MCP | AST 静态检查，无法覆盖运行时数据时点和成交语义 |
 | [`scripts/api_search.py`](scripts/api_search.py) | 在 `api文档/api.txt` 中搜索函数和关键词 | 本地 CLI / MCP | 原始文档排版不统一，结果需结合 reference 阅读 |
@@ -178,7 +178,7 @@ python scripts/api_search.py --regex "set_\w+"
 | 多因子选股 | [`02-multi-factor.py`](templates/02-multi-factor.py) | 基本面与量价因子、月度调仓 |
 | ETF 轮动 | [`03-etf-rotation.py`](templates/03-etf-rotation.py) | 多资产动量排序 |
 | 股票动量 | [`04-momentum-stock.py`](templates/04-momentum-stock.py) | 横截面动量 |
-| 均值回归 | [`05-mean-reversion.py`](templates/05-mean-reversion.py) | Bollinger Band、RSI |
+| 多策略分仓 | [`06-multi-strategy-subportfolios.py`](templates/06-multi-strategy-subportfolios.py) | `set_subportfolios` + `pindex`，子策略独立资金与归因 |
 
 ### Review 现有代码
 
@@ -386,7 +386,7 @@ joinquant-skill/
 │
 ├── api文档/api.txt                 聚宽 API 原始资料备份
 ├── references/                     14 类按需加载的 API 知识库
-├── templates/                      5 个聚宽策略骨架
+├── templates/                      6 个聚宽策略骨架
 │
 ├── scripts/
 │   ├── strategy_lint.py            静态检查

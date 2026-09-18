@@ -9,6 +9,7 @@ strategy_lint.py — JoinQuant 策略代码 lint 工具
   4. 在 before_trading_start / after_trading_end 中下单
   5. 使用了已废弃的 API
   6. 没用 g.* 保存全局状态
+  7. order_target_value 调仓未做 100 股整手处理（运行时：开仓数量不能小于 100）
 
 用法:
     python scripts/strategy_lint.py my_strategy.py
@@ -122,6 +123,17 @@ _PYTHON_BUILTINS = {
     'Exception', 'ValueError', 'KeyError', 'TypeError', 'IndexError',
 }
 
+# 源码中出现这些名字时，认为已处理 A 股整手 / 科创板 200 股问题（JQ013 豁免）
+LOT_SAFE_MARKERS = (
+    'shares_for_value',
+    'round_down_lot',
+    'order_target_lot',
+    'min_lot_for',
+    'MIN_LOT_MAIN',
+    'MIN_LOT_STAR',
+    'order_lots',
+)
+
 
 @dataclass
 class LintIssue:
@@ -180,6 +192,7 @@ class StrategyLinter(ast.NodeVisitor):
     def __init__(self, report: LintReport, source: str, strict: bool = False):
         self.report = report
         self.source_lines = source.splitlines()
+        self.source = source
         self._current_func: str | None = None
         self._has_use_real_price = False
         self._has_order_cost = False
@@ -188,6 +201,7 @@ class StrategyLinter(ast.NodeVisitor):
         self._user_defined_funcs: set[str] = set()
         self._imported_names: set[str] = set()
         self._strict = strict   # JQ005 白名单检查仅在 strict 模式下报 warning
+        self._has_lot_safe_helpers = any(m in source for m in LOT_SAFE_MARKERS)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         prev = self._current_func
@@ -307,6 +321,16 @@ class StrategyLinter(ast.NodeVisitor):
             if self._strict and func_name:
                 self._check_against_whitelist(func_name, node)
 
+            # 7. JQ013：order_target_value 调仓易触发「开仓数量不能小于 100」
+            if func_name == 'order_target_value' and not self._has_lot_safe_helpers:
+                if not self._is_zero_target_value(node):
+                    self.report.add(
+                        'warning', node.lineno, node.col_offset, 'JQ013',
+                        'order_target_value 调仓可能触发运行时错误：开仓数量不能小于 100/200',
+                        '调仓改用 min_lot_for + order_target_lot；参考 references/06-trading.md '
+                        '与 templates/06-multi-strategy-subportfolios.py',
+                    )
+
         self.generic_visit(node)
 
     def _check_against_whitelist(self, func_name: str, node: ast.Call) -> None:
@@ -393,6 +417,24 @@ class StrategyLinter(ast.NodeVisitor):
             if re.match(r'^\d{4}-\d{2}-\d{2}$', value):
                 return value
         return None
+
+    def _is_zero_literal(self, node: ast.AST | None) -> bool:
+        if node is None:
+            return False
+        if isinstance(node, ast.Constant) and node.value == 0:
+            return True
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return self._is_zero_literal(node.operand)
+        return False
+
+    def _is_zero_target_value(self, node: ast.Call) -> bool:
+        """order_target_value(..., 0) 或 value=0 视为清仓，不触发 JQ013。"""
+        if len(node.args) >= 2 and self._is_zero_literal(node.args[1]):
+            return True
+        for kw in node.keywords:
+            if kw.arg == 'value' and self._is_zero_literal(kw.value):
+                return True
+        return False
 
     def finalize(self) -> None:
         """visit 完成后做整体检查。"""

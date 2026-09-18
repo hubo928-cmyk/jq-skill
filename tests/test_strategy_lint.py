@@ -175,6 +175,47 @@ def market_open(context):
     assert 'JQ002' in warning_codes
 
 
+def test_lint_warns_order_target_value_without_lot_helpers(tmp_path: Path) -> None:
+    """JQ013: 裸用 order_target_value 调仓应提示整手风险。"""
+    bad = tmp_path / 'lot.py'
+    bad.write_text('''
+def initialize(context):
+    set_benchmark('000300.XSHG')
+    set_option('use_real_price', True)
+    set_order_cost(OrderCost(open_tax=0, close_tax=0.001,
+                              open_commission=0.0003, close_commission=0.0003,
+                              close_today_commission=0, min_commission=5),
+                   type='stock')
+    set_slippage(FixedSlippage(0.02))
+
+def rebalance(context):
+    tv = context.portfolio.total_value
+    for s in ['000001.XSHE', '600000.XSHG']:
+        order_target_value(s, tv / 2)
+    order_target_value('000001.XSHE', 0)
+''', encoding='utf-8')
+    report = lint_file(bad)
+    jq013 = [i for i in report.warnings if i.code == 'JQ013']
+    assert len(jq013) == 2
+    assert '100' in jq013[0].message
+
+
+def test_lint_skips_jq013_when_lot_helpers_present(tmp_path: Path) -> None:
+    """已有整手 helper 时不应误报 JQ013。"""
+    ok = tmp_path / 'lot_ok.py'
+    ok.write_text('''
+MIN_LOT = 100
+
+def shares_for_value(price, value):
+    return int(value / price // MIN_LOT) * MIN_LOT
+
+def rebalance(context):
+    order_target_value('000001.XSHE', 0)
+''', encoding='utf-8')
+    report = lint_file(ok)
+    assert not any(i.code == 'JQ013' for i in report.warnings)
+
+
 def test_lint_handles_syntax_error(tmp_path: Path) -> None:
     """语法错误应该报告但不崩溃。"""
     bad = tmp_path / 'broken.py'
